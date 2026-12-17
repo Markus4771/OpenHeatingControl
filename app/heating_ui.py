@@ -36,24 +36,27 @@ def draw_screen(display, target):
     display.display(image)
 
 def press(bus):
-    # Reject initial contact drift, then use a median and wait for release.
-    time.sleep(0.15)
+    # Collect short bursts immediately; accept ordinary short taps.
     values=[]
-    for _ in range(15):
-        if GPIO.input(27) != GPIO.LOW:
-            break
-        rx,ry=read_adc(bus,0xD0),read_adc(bus,0x90)
-        if 0<rx<4095 and 0<ry<4095:
-            values.append(map_touch(rx,ry))
-        time.sleep(0.01)
+    start=time.monotonic()
+    released=None
+    while time.monotonic()-start<0.25:
+        if GPIO.input(27)==GPIO.LOW:
+            released=None
+            rx,ry=read_adc(bus,0xD0),read_adc(bus,0x90)
+            if 0<rx<4095 and 0<ry<4095:
+                values.append(map_touch(rx,ry))
+        else:
+            if released is None:
+                released=time.monotonic()
+            elif time.monotonic()-released>=0.025:
+                break
+        time.sleep(0.005)
     point=None
-    if len(values)>=7:
-        x,y=(int(median(p[i] for p in values)) for i in (0,1))
-        if max(p[0] for p in values)-min(p[0] for p in values)<=24 and max(p[1] for p in values)-min(p[1] for p in values)<=24:
-            point=(x,y)
-    while GPIO.input(27)==GPIO.LOW:
-        time.sleep(0.03)
-    time.sleep(0.08)
+    if len(values)>=3:
+        tail=values[-9:]
+        point=tuple(int(median(p[i] for p in tail)) for i in (0,1))
+    print(f"Touch: {point}, samples={len(values)}",flush=True)
     return point
 
 def main():
@@ -87,6 +90,9 @@ def main():
             if target!=old:
                 draw_screen(display,target)
                 print(f"Simulated setpoint: {target:.1f} C",flush=True)
+            while GPIO.input(27)==GPIO.LOW:
+                time.sleep(0.02)
+            time.sleep(0.04)
     except KeyboardInterrupt:
         pass
     finally:
