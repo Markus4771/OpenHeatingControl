@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenHeatingControl simulation touchscreen
+After=local-fs.target
+StartLimitIntervalSec=60
+StartLimitBurst=5
+
+[Service]
+Type=simple
+User=@USER@
+WorkingDirectory=@PROJECT@
+ExecStart=@PROJECT@/.venv/bin/python -u -m app.heating_ui
+Restart=on-failure
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=10
+NoNewPrivileges=true
+
+[Install]
+WantedBy=multi-user.target
