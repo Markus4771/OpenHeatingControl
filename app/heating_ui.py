@@ -131,12 +131,14 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         label(160,69,datetime.now().strftime("%d.%m.%Y %H:%M"),14)
         label(160,88,f"WLAN IP: {address}",14)
         label(160,107,f"Laufzeit: {uptime}  |  Basis {__version__}",13)
-        d.rounded_rectangle((24,113,296,135),radius=4,fill="#294252")
-        label(160,124,"7-Tage-Programm >",14)
-        d.rounded_rectangle((24,138,296,178),radius=8,fill="#294252")
-        label(160,158,"Display: "+("Immer an" if timeout==0 else f"{timeout} Sek.")+"  >",17)
-        d.rounded_rectangle((70,185,250,231),radius=8,fill="#294252")
-        label(160,208,"Zurueck",20)
+        d.rounded_rectangle((12,122,210,182),radius=8,fill="#294252")
+        label(111,145,"7-Tage-",20)
+        label(111,166,"Programm",20)
+        d.rounded_rectangle((218,122,308,182),radius=8,fill="#294252")
+        label(263,140,"Display",14)
+        label(263,163,"Immer an" if timeout==0 else f"{timeout} Sek.",15)
+        d.rounded_rectangle((12,190,308,232),radius=8,fill="#294252")
+        label(160,211,"Zurück",20)
         display.display(image)
         return
     label(80,51,"Ist (Demo)",15,"#aabaca")
@@ -288,13 +290,13 @@ def main():
                     active_key=None
                 draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif settings:
-                if 24<=x<=296 and 113<=y<=135:
+                if 12<=x<=210 and 122<=y<=182:
                     settings="weekly"
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
-                elif 24<=x<=296 and 138<=y<=178:
+                elif 218<=x<=308 and 122<=y<=182:
                     timeout=TIMEOUTS[(TIMEOUTS.index(timeout)+1)%len(TIMEOUTS)]
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
-                elif 70<=x<=250 and 185<=y<=231:
+                elif 12<=x<=308 and 190<=y<=232:
                     settings=False
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif 220<=x<=313 and 201<=y<=236:
