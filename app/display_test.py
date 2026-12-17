@@ -8,10 +8,10 @@ from luma.lcd.device import ili9341
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--rotate', type=int, choices=(1, 3), default=1)
+    parser.add_argument('--rotate', type=int, choices=(0, 2), default=0)
     args = parser.parse_args()
     serial = spi(port=0, device=0, gpio_DC=22, gpio_RST=17, bus_speed_hz=8000000)
-    display = ili9341(serial, width=240, height=320, rotate=args.rotate)
+    display = ili9341(serial, width=320, height=240, rotate=args.rotate)
     try:
         print('Display size:', display.size, flush=True)
         for color in ('red', 'green', 'blue', 'white', 'black'):
