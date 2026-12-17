@@ -22,6 +22,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--rotate', type=int, choices=(0, 2), default=0)
     args = parser.parse_args()
+    GPIO.setmode(GPIO.BCM)
     serial = spi(gpio=GPIOAdapter(), port=0, device=0, gpio_DC=22, gpio_RST=17, bus_speed_hz=8000000)
     display = ili9341(serial, width=320, height=240, rotate=args.rotate, gpio_LIGHT=18, active_low=True, gpio=GPIOAdapter())
     try:
