@@ -6,7 +6,7 @@ import socket
 import fcntl
 import struct
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timedelta
 from functools import lru_cache
 from statistics import median
 import RPi.GPIO as GPIO
@@ -100,6 +100,36 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         h=4+i*4
         d.rectangle((280+i*7,22-h,284+i*7,22),fill="#7ce4a2" if i<bars else "#405261")
     d.line((12,28,308,28),fill="#405261")
+    if settings == "overview":
+        label(160,43,"Tagesübersicht",18)
+        for i,name in enumerate(DAYS):
+            x=4+i*45
+            d.rounded_rectangle((x,58,x+41,89),radius=4,fill="#486b80" if i==day else "#294252")
+            label(x+20,73,name,14)
+        for i,(m,t) in enumerate(weekly.days[day]):
+            y=94+(i//2)*32
+            x=5+(i%2)*157
+            d.rounded_rectangle((x,y,x+151,y+29),radius=4,fill="#294252")
+            label(x+75,y+14,f"{m//60:02d}:{m%60:02d}  {t:.1f}°",15)
+        d.rounded_rectangle((5,198,155,235),radius=6,fill="#294252")
+        label(80,216,"Bearbeiten",16)
+        d.rounded_rectangle((165,198,315,235),radius=6,fill="#294252")
+        label(240,216,"Zurück",16)
+        display.display(image)
+        return
+    if settings == "copy":
+        label(160,45,"Kopieren nach",19)
+        label(160,69,"Quelle: "+DAYS[day],15)
+        for i,name in enumerate(DAYS):
+            x=5+(i%4)*79
+            y=85+(i//4)*49
+            d.rounded_rectangle((x,y,x+72,y+43),radius=6,fill="#405261" if i==day else "#294252")
+            label(x+36,y+21,name,19)
+        label(160,184,"Tag antippen = kopieren",14)
+        d.rounded_rectangle((5,198,315,235),radius=6,fill="#294252")
+        label(160,216,"Fertig",18)
+        display.display(image)
+        return
     if settings == "weekly":
         label(160,43,"7-Tage-Programm",18)
         def button(x,y,w,h,txt):
@@ -111,7 +141,7 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
             label(x+20,73,name,14)
         entries=weekly.days[day]
         m,t=entries[slot]
-        label(160,103,f"Zeitraum {slot+1}/{len(entries)}",13)
+        label(160,103,f"Zeitraum {slot+1}/{len(entries)} | Zeit antippen: {'Std' if getattr(weekly,'hour_step',False) else 'Min'}",12)
         button(4,115,40,34,"-")
         label(87,132,f"{m//60:02d}:{m%60:02d}",19)
         button(130,115,40,34,"+")
@@ -121,9 +151,9 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         button(4,155,60,35,"Weiter")
         button(68,155,58,35,"Neu")
         button(130,155,58,35,"Loesch.")
-        button(192,155,124,35,"Alle kopieren")
+        button(192,155,124,35,"Kopieren")
         button(4,198,150,37,"Auto: "+("AN" if weekly.enabled else "AUS"))
-        button(160,198,156,37,"Zurueck")
+        button(160,198,156,37,"Übersicht")
         display.display(image)
         return
     if settings:
@@ -148,8 +178,22 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
     for x,s in [(20,"−"),(180,"+")]:
         d.rounded_rectangle((x,112,x+120,170),radius=10,fill="#294252")
         label(x+60,141,s,36)
-    label(160,190,"Simulierter Heizbedarf: "+("JA" if target>21.4 else "NEIN"),13)
-    label(110,219,"SIM / "+("AUTO" if weekly and weekly.enabled else "MANUELL"),13,"#7ce4a2")
+    if weekly and weekly.enabled:
+        now=datetime.now()
+        upcoming=None
+        for offset in range(8):
+            date=now.date()+timedelta(days=offset)
+            for m,t in weekly.days[date.weekday()]:
+                if offset or m>now.hour*60+now.minute:
+                    upcoming=f"Nächster: {DAYS[date.weekday()]} {m//60:02d}:{m%60:02d} / {t:.1f}°"
+                    break
+            if upcoming:
+                break
+        label(160,190,upcoming or "SIMULATION",13)
+    else:
+        label(160,190,"Simulierter Heizbedarf: "+("JA" if target>21.4 else "NEIN"),13)
+    d.rounded_rectangle((7,201,211,236),radius=6,fill="#294252")
+    label(110,219,"SIM / "+("AUTO" if weekly and weekly.enabled else "MANUELL"),14,"#7ce4a2")
     d.rounded_rectangle((220,201,313,236),radius=6,fill="#294252")
     label(266,219,"Menue",15)
     display.display(image)
@@ -240,7 +284,35 @@ def main():
             x,y=point
             old=target
             old_timeout=timeout
-            if settings == "weekly":
+            if settings == "overview":
+                if 58<=y<=89 and 4<=x<=318:
+                    day=min(6,(x-4)//45)
+                    slot=0
+                elif 94<=y<=187:
+                    selected=((y-94)//32)*2+int(x>=162)
+                    if selected<len(weekly.days[day]):
+                        slot=selected
+                        settings="weekly"
+                elif 198<=y<=235:
+                    settings="weekly" if x<=155 else True
+                draw_screen(display,target,settings,timeout,weekly,day,slot)
+            elif settings == "copy":
+                if 85<=y<=177:
+                    row=(y-85)//49
+                    col=(x-5)//79
+                    dest=row*4+col
+                    if 0<=col<4 and 0<=dest<7 and dest!=day:
+                        weekly.days[dest]=[p.copy() for p in weekly.days[day]]
+                        try:
+                            weekly.save()
+                            print(f"Copied {DAYS[day]} to {DAYS[dest]}",flush=True)
+                        except OSError as exc:
+                            print(f"Cannot save schedule: {exc}",flush=True)
+                        active_key=None
+                elif 198<=y<=235:
+                    settings="weekly"
+                draw_screen(display,target,settings,timeout,weekly,day,slot)
+            elif settings == "weekly":
                 entries=weekly.days[day]
                 m,t=entries[slot]
                 changed=False
@@ -249,13 +321,15 @@ def main():
                     slot=0
                 elif 115<=y<=149:
                     if x<=44 or 130<=x<=170:
-                        step=-15 if x<=44 else 15
+                        step=(60 if getattr(weekly,"hour_step",False) else 15)*(-1 if x<=44 else 1)
                         new=(m+step)%1440
                         if new not in [p[0] for j,p in enumerate(entries) if j!=slot]:
                             entries[slot]=[new,t]
                             entries.sort()
                             slot=entries.index([new,t])
                             changed=True
+                    elif 45<=x<=129:
+                        weekly.hour_step=not getattr(weekly,"hour_step",False)
                     elif 180<=x<=214 or 282<=x<=316:
                         entries[slot][1]=max(10,min(30,t+(-0.5 if x<=214 else 0.5)))
                         changed=True
@@ -274,14 +348,13 @@ def main():
                         slot=min(slot,len(entries)-1)
                         changed=True
                     elif 192<=x<=316:
-                        weekly.days=[[p.copy() for p in entries] for _ in range(7)]
-                        changed=True
+                        settings="copy"
                 elif 198<=y<=235:
                     if x<=154:
                         weekly.enabled=not weekly.enabled
                         changed=True
                     elif x>=160:
-                        settings=True
+                        settings="overview"
                 if changed:
                     try:
                         weekly.save()
@@ -291,7 +364,7 @@ def main():
                 draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif settings:
                 if 12<=x<=210 and 122<=y<=182:
-                    settings="weekly"
+                    settings="overview"
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
                 elif 218<=x<=308 and 122<=y<=182:
                     timeout=TIMEOUTS[(TIMEOUTS.index(timeout)+1)%len(TIMEOUTS)]
@@ -299,6 +372,16 @@ def main():
                 elif 12<=x<=308 and 190<=y<=232:
                     settings=False
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
+            elif 7<=x<=211 and 201<=y<=236:
+                weekly.enabled=not weekly.enabled
+                active_key=None
+                try:
+                    weekly.save()
+                    if not weekly.enabled:
+                        save_target(target,timeout)
+                except OSError as exc:
+                    print(f"Cannot save mode: {exc}",flush=True)
+                draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif 220<=x<=313 and 201<=y<=236:
                 settings=True
                 draw_screen(display,target,settings,timeout,weekly,day,slot)
