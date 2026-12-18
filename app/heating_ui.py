@@ -100,6 +100,19 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         h=4+i*4
         d.rectangle((280+i*7,22-h,284+i*7,22),fill="#7ce4a2" if i<bars else "#405261")
     d.line((12,28,308,28),fill="#405261")
+    if settings == "home":
+        label(160,57,datetime.now().strftime("%H:%M"),36)
+        label(160,87,datetime.now().strftime("%d.%m.%Y"),15,"#aabaca")
+        for x,title,value in [(8,"Wetter","Nicht verbunden"),(164,"Müllabfuhr","Keine Daten")]:
+            d.rounded_rectangle((x,105,x+148,154),radius=7,fill="#294252")
+            label(x+74,119,title,15)
+            label(x+74,140,value,12,"#aabaca")
+        d.rounded_rectangle((8,160,312,195),radius=6,fill="#294252")
+        label(160,177,"Hausmodus: nicht verbunden",14,"#aabaca")
+        d.rounded_rectangle((8,201,312,236),radius=6,fill="#294252")
+        label(160,218,"Heizung  > ",18)
+        display.display(image)
+        return
     if settings == "overview":
         label(160,43,"Tagesübersicht",18)
         for i,name in enumerate(DAYS):
@@ -168,7 +181,7 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         label(263,140,"Display",14)
         label(263,163,"Immer an" if timeout==0 else f"{timeout} Sek.",15)
         d.rounded_rectangle((12,190,308,232),radius=8,fill="#294252")
-        label(160,211,"Zurück",20)
+        label(160,211,"Startseite",20)
         display.display(image)
         return
     label(80,51,"Ist (Demo)",15,"#aabaca")
@@ -195,7 +208,7 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
     d.rounded_rectangle((7,201,211,236),radius=6,fill="#294252")
     label(110,219,"SIM / "+("AUTO" if weekly and weekly.enabled else "MANUELL"),14,"#7ce4a2")
     d.rounded_rectangle((220,201,313,236),radius=6,fill="#294252")
-    label(266,219,"Menue",15)
+    label(266,219,"Menü",15)
     display.display(image)
 
 def press(bus):
@@ -227,7 +240,7 @@ def main():
     display=None
     bus=spidev.SpiDev()
     target=load_target()
-    settings=False
+    settings="home"
     weekly=Weekly()
     day=datetime.now().weekday()
     slot=0
@@ -284,7 +297,11 @@ def main():
             x,y=point
             old=target
             old_timeout=timeout
-            if settings == "overview":
+            if settings == "home":
+                if 8<=x<=312 and 201<=y<=236:
+                    settings=False
+                    draw_screen(display,target,settings,timeout,weekly,day,slot)
+            elif settings == "overview":
                 if 58<=y<=89 and 4<=x<=318:
                     day=min(6,(x-4)//45)
                     slot=0
@@ -370,7 +387,7 @@ def main():
                     timeout=TIMEOUTS[(TIMEOUTS.index(timeout)+1)%len(TIMEOUTS)]
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
                 elif 12<=x<=308 and 190<=y<=232:
-                    settings=False
+                    settings="home"
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif 7<=x<=211 and 201<=y<=236:
                 weekly.enabled=not weekly.enabled
