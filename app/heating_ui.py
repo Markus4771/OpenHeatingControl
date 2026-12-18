@@ -28,6 +28,18 @@ def font(size):
     except OSError:
         return ImageFont.load_default(size=size)
 
+MODULES = (
+    ("Wetter", "Keine Wetterdaten"),
+    ("Müllabfuhr", "Keine Termine"),
+    ("Hausmodus", "Nicht verbunden"),
+    ("Fußbodenheizung", "Simulation"),
+    ("Energie", "Keine Daten"),
+    ("Fenster / Alarm", "Keine Daten"),
+)
+MODULE_SECONDS = 10
+DETAIL_SECONDS = 30
+module_index = 0
+
 STATE = Path.home() / ".config" / "openheatingcontrol" / "state.json"
 
 def load_target():
@@ -94,23 +106,37 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
         d.text((x,y),s,font=font(size),fill=color,anchor="mm")
     quality, address, uptime = system_info()
     label(90,13,"OpenHeatingControl",13)
-    label(235,13,datetime.now().strftime("%H:%M"),15)
+    label(235,13,"HA: offline" if settings == "home" else datetime.now().strftime("%H:%M"),12)
     bars = 0 if quality is None or address == "-" else max(1,min(4,int((quality+17.5)//17.5)))
     for i in range(4):
         h=4+i*4
         d.rectangle((280+i*7,22-h,284+i*7,22),fill="#7ce4a2" if i<bars else "#405261")
     d.line((12,28,308,28),fill="#405261")
     if settings == "home":
-        label(160,57,datetime.now().strftime("%H:%M"),36)
-        label(160,87,datetime.now().strftime("%d.%m.%Y"),15,"#aabaca")
-        for x,title,value in [(8,"Wetter","Nicht verbunden"),(164,"Müllabfuhr","Keine Daten")]:
-            d.rounded_rectangle((x,105,x+148,154),radius=7,fill="#294252")
-            label(x+74,119,title,15)
-            label(x+74,140,value,12,"#aabaca")
-        d.rounded_rectangle((8,160,312,195),radius=6,fill="#294252")
-        label(160,177,"Hausmodus: nicht verbunden",14,"#aabaca")
-        d.rounded_rectangle((8,201,312,236),radius=6,fill="#294252")
-        label(160,218,"Heizung  > ",18)
+        label(160,55,datetime.now().strftime("%H:%M"),36)
+        label(160,85,datetime.now().strftime("%d.%m.%Y"),15,"#aabaca")
+        title,value=MODULES[module_index]
+        if module_index==3:
+            value=f"Soll: {target:.1f} °C (Demo)"
+        d.rounded_rectangle((8,101,312,190),radius=8,fill="#294252")
+        label(160,122,title,20)
+        label(160,154,value,21)
+        label(160,178,"Antippen für Details",12,"#aabaca")
+        for i in range(len(MODULES)):
+            x=125+i*14
+            d.ellipse((x,196,x+7,203),fill="#7ce4a2" if i==module_index else "#405261")
+        for x,w,txt in [(8,66,"<"),(82,156,"System"),(246,66,">")]:
+            d.rounded_rectangle((x,208,x+w,236),radius=5,fill="#294252")
+            label(x+w//2,222,txt,15)
+        display.display(image)
+        return
+    if settings == "module":
+        title,value=MODULES[module_index]
+        label(160,52,title,22)
+        label(160,105,value,19)
+        label(160,142,"Home Assistant noch nicht verbunden",13,"#aabaca")
+        d.rounded_rectangle((8,195,312,236),radius=6,fill="#294252")
+        label(160,215,"Zurück",18)
         display.display(image)
         return
     if settings == "overview":
@@ -211,7 +237,7 @@ def draw_screen(display, target, settings=False, timeout=60, weekly=None, day=0,
     label(266,219,"Menü",15)
     display.display(image)
 
-def press(bus):
+def press(bus, gesture=False):
     # Collect short bursts immediately; accept ordinary short taps.
     values=[]
     start=time.monotonic()
@@ -232,10 +258,16 @@ def press(bus):
     if len(values)>=3:
         tail=values[-9:]
         point=tuple(int(median(p[i] for p in tail)) for i in (0,1))
+        if gesture and len(values)>=6:
+            dx=median(p[0] for p in values[-3:])-median(p[0] for p in values[:3])
+            dy=median(p[1] for p in values[-3:])-median(p[1] for p in values[:3])
+            if abs(dx)>=55 and abs(dx)>abs(dy)*1.5:
+                return (-1 if dx<0 else -2, -1)
     print(f"Touch: {point}, samples={len(values)}",flush=True)
     return point
 
 def main():
+    global module_index
     GPIO.setmode(GPIO.BCM)
     display=None
     bus=spidev.SpiDev()
@@ -249,6 +281,7 @@ def main():
     asleep=False
     last_activity=time.monotonic()
     last_refresh=0
+    next_module=time.monotonic()+MODULE_SECONDS
     try:
         serial=spi(gpio=GPIOAdapter(),port=0,device=0,gpio_DC=22,gpio_RST=17,bus_speed_hz=8000000)
         display=ili9341(serial,width=320,height=240,rotate=0,gpio_LIGHT=18,active_low=True,gpio=GPIOAdapter())
@@ -276,10 +309,19 @@ def main():
                     time.sleep(0.08)
                     last_activity=time.monotonic()
                     last_refresh=0
+                    next_module=time.monotonic()+MODULE_SECONDS
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
                 else:
                     time.sleep(0.03)
                 continue
+            if settings == "home" and now>=next_module:
+                module_index=(module_index+1)%len(MODULES)
+                next_module=now+MODULE_SECONDS
+                last_refresh=0
+            elif (settings == "module" or settings is False) and now-last_activity>=DETAIL_SECONDS:
+                settings="home"
+                next_module=now+MODULE_SECONDS
+                last_refresh=0
             if timeout and now-last_activity>=timeout:
                 GPIO.output(18,GPIO.HIGH)
                 asleep=True
@@ -291,15 +333,30 @@ def main():
                 time.sleep(0.03)
                 continue
             last_activity=now
-            point=press(bus)
+            point=press(bus, gesture=settings == "home")
             if point is None:
                 continue
             x,y=point
             old=target
             old_timeout=timeout
             if settings == "home":
-                if 8<=x<=312 and 201<=y<=236:
-                    settings=False
+                if y==-1 and x in (-1,-2):
+                    module_index=(module_index+(1 if x==-1 else -1))%len(MODULES)
+                elif 208<=y<=236:
+                    if 8<=x<=74:
+                        module_index=(module_index-1)%len(MODULES)
+                    elif 246<=x<=312:
+                        module_index=(module_index+1)%len(MODULES)
+                    elif 82<=x<=238:
+                        settings=True
+                elif 8<=x<=312 and 101<=y<=190:
+                    settings=False if module_index==3 else "module"
+                next_module=time.monotonic()+MODULE_SECONDS
+                draw_screen(display,target,settings,timeout,weekly,day,slot)
+            elif settings == "module":
+                if 8<=x<=312 and 195<=y<=236:
+                    settings="home"
+                    next_module=time.monotonic()+MODULE_SECONDS
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif settings == "overview":
                 if 58<=y<=89 and 4<=x<=318:
@@ -388,6 +445,7 @@ def main():
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
                 elif 12<=x<=308 and 190<=y<=232:
                     settings="home"
+                    next_module=time.monotonic()+MODULE_SECONDS
                     draw_screen(display,target,settings,timeout,weekly,day,slot)
             elif 7<=x<=211 and 201<=y<=236:
                 weekly.enabled=not weekly.enabled
